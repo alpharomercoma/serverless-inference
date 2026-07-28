@@ -197,21 +197,24 @@ Requests that arrive inside the idle window are effectively warm: median
 provisioning is 200 ms. This is the strongest argument for grouping traffic.
 
 **B. True scale-from-zero** (harness waits out the idle window plus 45 s
-after each scale-down; run in progress, first 4 of 20 rounds at the time of
-writing):
+after each scale-down; stopped by decision after 7 rounds, all completed,
+no timeouts):
 
 | Metric | Value |
 |---|---|
-| Provision delay, observed | 79.5 / 93.4 / 96.6 / 144.4 s |
-| Deprovision (job completion to no active worker) | 33.4 to 55.8 s, dominated by the 30 s idle window |
+| Provision delay, sorted | 2.2 / 79.5 / 93.4 / 96.6 / 144.4 / 194.4 / 777.7 s |
+| Provision delay, median | 96.6 s |
+| Deprovision (job completion to no active worker) | 0.4 to 56.8 s, median 49.8 s, dominated by the 30 s idle window |
 | Workers used | 1 (same cached A4000 every time) |
 
-A genuinely cold request on this tier costs 1.5 to 2.5 minutes of waiting
-today. That is better than every 24 GB observation on the same days, but far
-from the sub-second FlashBoot marketing number. Note the asymmetry between
-the two patterns: the platform reports a resumed-then-idled worker as
-non-running within a second, while a fully cold worker stays active through
-its idle window. Billing follows the idle window in both cases.
+A genuinely cold request on this tier typically costs 1.5 to 3.5 minutes of
+waiting, with a fat tail: one round resumed in 2 s and one took 13 min. That
+is better than every 24 GB observation on the same days, but far from the
+sub-second FlashBoot marketing number, and the tail exists on every tier.
+Note the asymmetry between the two patterns: the platform reports a
+resumed-then-idled worker as non-running within a second, while a fully cold
+worker stays active through its idle window. Billing follows the idle window
+in both cases.
 
 ## Caveats
 
@@ -222,8 +225,8 @@ its idle window. Billing follows the idle window in both cases.
   expose the split, so billed-time estimates for cold paths are upper bounds.
 - The endpoint billing API (`/v1/billing/endpoints`) returned no rows during
   the session; cost figures are computed from the flex rate, not invoices.
-- Lifecycle experiment B is running at the time of writing; the table shows
-  the first 4 of 20 rounds and will be updated when the run completes.
+- Lifecycle experiment B was stopped after 7 of the planned 20 rounds; the
+  variance was already characterized and each additional round cost minutes.
 - Which physical GPU a multi-GPU tier allocates is up to RunPod and can
   change between provisions; rows record what was actually allocated.
 
