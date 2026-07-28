@@ -12,8 +12,14 @@ WORKDIR /srv
 COPY app/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Pre-bake the default model into the image so scale-from-zero cold starts
+# skip the Hugging Face download entirely. Set to "" to opt out, or point
+# MODEL_ID elsewhere at runtime (it downloads on first start instead).
+ARG PREFETCH_MODEL=Qwen/Qwen2.5-0.5B-Instruct
+RUN if [ -n "$PREFETCH_MODEL" ]; then \
+      python -c "from huggingface_hub import snapshot_download; snapshot_download('$PREFETCH_MODEL')"; \
+    fi
+
 COPY app/ ./app/
 
-EXPOSE 8080
-# PORT is overridable so CONTAINER_PORT in .env stays the single source of truth.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["python", "-u", "app/handler.py"]

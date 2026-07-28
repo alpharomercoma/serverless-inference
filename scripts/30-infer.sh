@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
-# Step 3 — run inference against the live endpoint.
+# Step 3 — run inference. The first request after idle triggers a cold start
+# (worker spin-up + model into VRAM); requests on a warm worker return fast.
 #
-#   ./scripts/30-infer.sh                         # health check + default prompt
+#   ./scripts/30-infer.sh                         # default prompt
 #   ./scripts/30-infer.sh "Explain GDDR7 briefly" # custom prompt
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-need nebius jq curl
-require ENDPOINT_NAME ENDPOINT_AUTH_TOKEN
+need curl jq
+require RUNPOD_API_KEY ENDPOINT_NAME
 
-PROMPT="${1:-Say hello from an RTX PRO 6000 on Nebius, in one sentence.}"
+PROMPT="${1:-Say hello from an RTX PRO 6000 on RunPod, in one sentence.}"
 
-ID="$(endpoint_id)"
-[[ -n "$ID" ]] || { echo "No endpoint named '$ENDPOINT_NAME' found. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }
-URL="$(endpoint_url "$ID")"
-[[ -n "$URL" ]] || { echo "Endpoint has no public URL yet — check ./scripts/20-status.sh" >&2; exit 1; }
+EID="$(endpoint_id)"
+[[ -n "$EID" ]] || { echo "No endpoint named '$ENDPOINT_NAME'. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }
 
-echo "→ GET $URL/healthz"
-curl -sS -m 30 "$URL/healthz" -H "Authorization: Bearer $ENDPOINT_AUTH_TOKEN" | jq .
-echo
-echo "→ POST $URL/generate"
-jq -n --arg p "$PROMPT" '{prompt: $p}' \
-  | curl -sS -m 300 "$URL/generate" \
-      -H "Authorization: Bearer $ENDPOINT_AUTH_TOKEN" \
+echo "→ POST $RP_RUN/$EID/runsync"
+jq -n --arg p "$PROMPT" '{input: {prompt: $p}}' \
+  | curl -sS -m 600 -X POST "$RP_RUN/$EID/runsync" \
+      -H "Authorization: Bearer $RUNPOD_API_KEY" \
       -H "Content-Type: application/json" \
       -d @- \
   | jq .

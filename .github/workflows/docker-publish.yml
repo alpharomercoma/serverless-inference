@@ -65,7 +65,7 @@ jobs:
             echo '```'
             echo "$TAGS"
             echo '```'
-            echo "Release it to Nebius **from your machine** (CI never deploys):"
+            echo "Release it to RunPod **from your machine** (CI never deploys):"
             echo '```'
             echo "make deploy TAG=sha-${GITHUB_SHA::7}"
             echo '```'

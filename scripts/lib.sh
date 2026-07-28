@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Shared helpers: loads .env and provides require/need/endpoint lookups.
+# Shared helpers: loads .env and wraps the RunPod REST API.
 # Sourced by every script in this directory — not meant to be run directly.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${ENV_FILE:-$ROOT_DIR/.env}"
+
+RP_REST="https://rest.runpod.io/v1"     # control plane (endpoints, templates)
+RP_RUN="https://api.runpod.ai/v2"       # data plane (run, runsync, status, health)
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "error: $ENV_FILE not found." >&2
@@ -32,28 +35,33 @@ require() {
 need() {
   local c
   for c in "$@"; do
-    if ! command -v "$c" >/dev/null 2>&1; then
-      echo "error: '$c' is not installed or not on PATH" >&2
-      [[ "$c" == "nebius" ]] && echo "       run ./scripts/00-signin.sh first" >&2
-      exit 1
-    fi
+    command -v "$c" >/dev/null 2>&1 || { echo "error: '$c' is not installed" >&2; exit 1; }
   done
+}
+
+# rp METHOD PATH [JSON_BODY]  → authenticated call against the REST API
+rp() {
+  local method="$1" path="$2" body="${3:-}"
+  curl -sS -X "$method" "${RP_REST}${path}" \
+    -H "Authorization: Bearer $RUNPOD_API_KEY" \
+    -H "Content-Type: application/json" \
+    ${body:+-d "$body"}
 }
 
 image_ref() {
   echo "docker.io/${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${1:-$IMAGE_TAG}"
 }
 
-# All endpoint lookups scope to NEBIUS_PROJECT_ID explicitly — the CLI profile's
-# default parent may point at a different (wrong-region) project.
+template_name() { echo "${ENDPOINT_NAME}-template"; }
+
+# The list endpoints return either a bare array or a wrapped object depending
+# on API version — `.endpoints? // .` handles both.
 endpoint_id() {
-  nebius ai endpoint get-by-name --parent-id "$NEBIUS_PROJECT_ID" \
-    --name "$ENDPOINT_NAME" --format json 2>/dev/null \
-    | jq -r '.metadata.id // empty' || true
+  rp GET /endpoints | jq -r --arg n "$ENDPOINT_NAME" \
+    '(.endpoints? // .) | map(select(.name == $n)) | first | .id // empty'
 }
 
-endpoint_url() {
-  local id="$1"
-  nebius ai endpoint get "$id" --format json \
-    | jq -r '.status.public_endpoints[]? | select(startswith("https://"))' | head -1
+template_id() {
+  rp GET /templates | jq -r --arg n "$(template_name)" \
+    '(.templates? // .) | map(select(.name == $n)) | first | .id // empty'
 }

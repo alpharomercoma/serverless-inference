@@ -1,67 +1,75 @@
 #!/usr/bin/env bash
-# Step 1 — create the endpoint, or roll an existing one to a new image.
+# Step 1 — create the endpoint, or roll it to a new image.
 #
 #   ./scripts/10-deploy.sh              # uses IMAGE_TAG from .env
 #   ./scripts/10-deploy.sh sha-1a2b3c4  # pin to an immutable CI tag (preferred)
 #
-# This is the release gate: CI only publishes images, this script — run by a
-# human with Nebius credentials — decides what actually serves traffic.
+# RunPod separates the *template* (image + env + disk) from the *endpoint*
+# (GPU type + scaling). Rolling a new image is an in-place template update,
+# so the endpoint ID — and therefore the invoke URL — never changes.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-need nebius jq
-require NEBIUS_PROJECT_ID ENDPOINT_NAME PLATFORM PRESET CONTAINER_PORT \
-        DOCKERHUB_USERNAME IMAGE_REPO IMAGE_TAG ENDPOINT_AUTH_TOKEN
+need curl jq
+require RUNPOD_API_KEY ENDPOINT_NAME GPU_TYPE_ID DOCKERHUB_USERNAME IMAGE_REPO IMAGE_TAG
 
 IMAGE="$(image_ref "${1:-}")"
-EXISTING_ID="$(endpoint_id)"
 
-# The CLI has no in-place update subcommand, so a new image means replacing
-# the endpoint. NOTE: the public tunnel URL changes; the bearer token (from
-# .env) stays the same.
-if [[ -n "$EXISTING_ID" ]]; then
-  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EXISTING_ID) — replacing it with:"
+# Template env vars passed into every worker
+ENV_JSON="$(jq -n --arg m "${MODEL_ID:-}" --arg h "${HF_TOKEN:-}" \
+  '{} + (if $m != "" then {MODEL_ID: $m} else {} end)
+      + (if $h != "" then {HF_TOKEN: $h} else {} end)')"
+
+TID="$(template_id)"
+if [[ -n "$TID" ]]; then
+  echo "→ Updating template $TID in place with image:"
   echo "  $IMAGE"
-  nebius ai endpoint delete --id "$EXISTING_ID"
-  echo "→ Old endpoint deleted."
+  BODY="$(jq -n --arg img "$IMAGE" --argjson env "$ENV_JSON" \
+    --argjson disk "${CONTAINER_DISK_GB:-40}" \
+    '{imageName: $img, env: $env, containerDiskInGb: $disk}')"
+  rp POST "/templates/$TID/update" "$BODY" | jq -r '"  template: " + .id + " image: " + .imageName'
+else
+  echo "→ Creating template '$(template_name)' with image:"
+  echo "  $IMAGE"
+  BODY="$(jq -n --arg n "$(template_name)" --arg img "$IMAGE" \
+    --argjson env "$ENV_JSON" --argjson disk "${CONTAINER_DISK_GB:-40}" \
+    --arg reg "${CONTAINER_REGISTRY_AUTH_ID:-}" \
+    '{name: $n, imageName: $img, isServerless: true, env: $env, containerDiskInGb: $disk}
+     + (if $reg != "" then {containerRegistryAuthId: $reg} else {} end)')"
+  TID="$(rp POST /templates "$BODY" | jq -r '.id // empty')"
+  [[ -n "$TID" ]] || { echo "error: template creation failed" >&2; exit 1; }
+  echo "  template: $TID"
 fi
 
-# Subnet: required flag in multi-subnet projects; auto-detect when unset.
-if [[ -z "${SUBNET_ID:-}" ]]; then
-  SUBNET_ID="$(nebius vpc subnet list --parent-id "$NEBIUS_PROJECT_ID" --format json \
-    | jq -r '.items[0].metadata.id // empty')"
-  [[ -n "$SUBNET_ID" ]] || { echo "error: no subnet found in $NEBIUS_PROJECT_ID" >&2; exit 1; }
-  echo "→ Auto-detected subnet: $SUBNET_ID"
+EID="$(endpoint_id)"
+if [[ -n "$EID" ]]; then
+  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EID) — updating scaling config."
+  BODY="$(jq -n \
+    --argjson wmin "${WORKERS_MIN:-0}" --argjson wmax "${WORKERS_MAX:-1}" \
+    --argjson idle "${IDLE_TIMEOUT:-30}" --argjson exec "${EXECUTION_TIMEOUT_MS:-600000}" \
+    --argjson flash "${FLASHBOOT:-true}" \
+    '{workersMin: $wmin, workersMax: $wmax, idleTimeout: $idle,
+      executionTimeoutMs: $exec, flashboot: $flash}')"
+  rp POST "/endpoints/$EID/update" "$BODY" | jq -r '"  endpoint: " + .id'
+else
+  echo "→ Creating endpoint '$ENDPOINT_NAME' on $GPU_TYPE_ID (scale-to-zero)."
+  BODY="$(jq -n --arg n "$ENDPOINT_NAME" --arg t "$TID" --arg gpu "$GPU_TYPE_ID" \
+    --argjson gcount "${GPU_COUNT:-1}" \
+    --argjson wmin "${WORKERS_MIN:-0}" --argjson wmax "${WORKERS_MAX:-1}" \
+    --argjson idle "${IDLE_TIMEOUT:-30}" --argjson exec "${EXECUTION_TIMEOUT_MS:-600000}" \
+    --argjson flash "${FLASHBOOT:-true}" \
+    --arg st "${SCALER_TYPE:-QUEUE_DELAY}" --argjson sv "${SCALER_VALUE:-4}" \
+    '{name: $n, templateId: $t, computeType: "GPU", gpuTypeIds: [$gpu],
+      gpuCount: $gcount, workersMin: $wmin, workersMax: $wmax,
+      idleTimeout: $idle, executionTimeoutMs: $exec, flashboot: $flash,
+      scalerType: $st, scalerValue: $sv}')"
+  RESP="$(rp POST /endpoints "$BODY")"
+  EID="$(echo "$RESP" | jq -r '.id // empty')"
+  [[ -n "$EID" ]] || { echo "error: endpoint creation failed:" >&2; echo "$RESP" | jq . >&2; exit 1; }
+  echo "  endpoint: $EID"
 fi
-
-args=(
-  --parent-id "$NEBIUS_PROJECT_ID"
-  --name "$ENDPOINT_NAME"
-  --image "$IMAGE"
-  --platform "$PLATFORM"
-  --preset "$PRESET"
-  --container-port "$CONTAINER_PORT"
-  --disk-size "${DISK_SIZE:-100Gi}"
-  --shm-size "${SHM_SIZE:-16Gi}"
-  --subnet-id "$SUBNET_ID"
-  --public
-  --auth token
-  --token "$ENDPOINT_AUTH_TOKEN"
-  --env "PORT=${CONTAINER_PORT}"
-)
-
-[[ -n "${MODEL_ID:-}" ]] && args+=(--env "MODEL_ID=${MODEL_ID}")
-[[ -n "${HF_TOKEN:-}" ]] && args+=(--env "HF_TOKEN=${HF_TOKEN}")
-
-# Private Docker Hub repo → give Nebius read-only pull credentials.
-if [[ -n "${REGISTRY_USERNAME:-}" && -n "${REGISTRY_PASSWORD:-}" ]]; then
-  args+=(--registry-username "$REGISTRY_USERNAME" --registry-password "$REGISTRY_PASSWORD")
-fi
-
-echo "→ Creating endpoint '$ENDPOINT_NAME' on $PLATFORM/$PRESET with:"
-echo "  $IMAGE"
-nebius ai endpoint create "${args[@]}"
 
 echo
-echo "→ Created. First boot pulls the image and downloads the model — track it:"
-echo "  ./scripts/20-status.sh   and   ./scripts/40-logs.sh"
+echo "→ Deployed. Invoke URL:  $RP_RUN/$EID/runsync"
+echo "  Workers scale from zero on the first request (cold start), then idle out."
+echo "  Test it:  ./scripts/30-infer.sh"

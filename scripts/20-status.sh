@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# Step 2 — show endpoint state and its public HTTPS URL.
+# Step 2 — show endpoint config, worker counts, and queue health.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-need nebius jq
-require ENDPOINT_NAME
+need curl jq
+require RUNPOD_API_KEY ENDPOINT_NAME
 
-ID="$(endpoint_id)"
-[[ -n "$ID" ]] || { echo "No endpoint named '$ENDPOINT_NAME' found. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }
+EP="$(rp GET /endpoints | jq --arg n "$ENDPOINT_NAME" \
+  '(.endpoints? // .) | map(select(.name == $n)) | first')"
+[[ "$EP" != "null" && -n "$EP" ]] || { echo "No endpoint named '$ENDPOINT_NAME'. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }
 
-JSON="$(nebius ai endpoint get "$ID" --format json)"
-URL="$(echo "$JSON" | jq -r '.status.public_endpoints[]? | select(startswith("https://"))' | head -1)"
+EID="$(echo "$EP" | jq -r '.id')"
 
 echo "endpoint : $ENDPOINT_NAME"
-echo "id       : $ID"
-echo "state    : $(echo "$JSON" | jq -r '.status.state // .status.phase // "unknown"')"
-echo "image    : $(echo "$JSON" | jq -r '.spec.image // "unknown"')"
-echo "url      : ${URL:-<not public yet>}"
+echo "id       : $EID"
+echo "gpu      : $(echo "$EP" | jq -r '.gpuTypeIds | join(", ")')"
+echo "workers  : min=$(echo "$EP" | jq -r '.workersMin') max=$(echo "$EP" | jq -r '.workersMax') idleTimeout=$(echo "$EP" | jq -r '.idleTimeout')s"
+echo "image    : $(echo "$EP" | jq -r '.template.imageName // "?"')"
+echo "invoke   : $RP_RUN/$EID/runsync"
 echo
-echo "Full status JSON:  nebius ai endpoint get $ID --format json | jq .status"
+echo "── live health (workers + queue) ──"
+curl -sS -m 20 "$RP_RUN/$EID/health" -H "Authorization: Bearer $RUNPOD_API_KEY" | jq .
+echo
+echo "Worker logs live in the console: https://console.runpod.io/serverless/user/endpoint/$EID"
