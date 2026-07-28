@@ -1,6 +1,6 @@
 # Builds the inference image and pushes it to Docker Hub. That is ALL it does.
 #
-# This workflow holds no Nebius credentials by design: CI produces the
+# This workflow holds no RunPod credentials by design: CI produces the
 # artifact, but releasing it to the GPU endpoint is a deliberate human action
 # run from an operator machine (`make deploy TAG=...`). See README.md.
 #

@@ -11,9 +11,12 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 need curl jq
-require RUNPOD_API_KEY ENDPOINT_NAME GPU_TYPE_ID DOCKERHUB_USERNAME IMAGE_REPO IMAGE_TAG
+require RUNPOD_API_KEY ENDPOINT_NAME GPU_TYPE_IDS DOCKERHUB_USERNAME IMAGE_REPO IMAGE_TAG
 
 IMAGE="$(image_ref "${1:-}")"
+
+# "A,B" → ["A","B"] — priority order; later entries are capacity fallbacks
+GPUS_JSON="$(jq -n --arg s "$GPU_TYPE_IDS" '$s | split(",") | map(gsub("^\\s+|\\s+$"; ""))')"
 
 # Template env vars passed into every worker
 ENV_JSON="$(jq -n --arg m "${MODEL_ID:-}" --arg h "${HF_TOKEN:-}" \
@@ -43,23 +46,23 @@ fi
 
 EID="$(endpoint_id)"
 if [[ -n "$EID" ]]; then
-  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EID) — updating scaling config."
-  BODY="$(jq -n \
+  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EID) — syncing GPU + scaling config."
+  BODY="$(jq -n --argjson gpus "$GPUS_JSON" --argjson gcount "${GPU_COUNT:-1}" \
     --argjson wmin "${WORKERS_MIN:-0}" --argjson wmax "${WORKERS_MAX:-1}" \
     --argjson idle "${IDLE_TIMEOUT:-30}" --argjson exec "${EXECUTION_TIMEOUT_MS:-600000}" \
     --argjson flash "${FLASHBOOT:-true}" \
-    '{workersMin: $wmin, workersMax: $wmax, idleTimeout: $idle,
-      executionTimeoutMs: $exec, flashboot: $flash}')"
+    '{gpuTypeIds: $gpus, gpuCount: $gcount, workersMin: $wmin, workersMax: $wmax,
+      idleTimeout: $idle, executionTimeoutMs: $exec, flashboot: $flash}')"
   rp POST "/endpoints/$EID/update" "$BODY" | jq -r '"  endpoint: " + .id'
 else
-  echo "→ Creating endpoint '$ENDPOINT_NAME' on $GPU_TYPE_ID (scale-to-zero)."
-  BODY="$(jq -n --arg n "$ENDPOINT_NAME" --arg t "$TID" --arg gpu "$GPU_TYPE_ID" \
+  echo "→ Creating endpoint '$ENDPOINT_NAME' on: $GPU_TYPE_IDS (scale-to-zero)."
+  BODY="$(jq -n --arg n "$ENDPOINT_NAME" --arg t "$TID" --argjson gpus "$GPUS_JSON" \
     --argjson gcount "${GPU_COUNT:-1}" \
     --argjson wmin "${WORKERS_MIN:-0}" --argjson wmax "${WORKERS_MAX:-1}" \
     --argjson idle "${IDLE_TIMEOUT:-30}" --argjson exec "${EXECUTION_TIMEOUT_MS:-600000}" \
     --argjson flash "${FLASHBOOT:-true}" \
     --arg st "${SCALER_TYPE:-QUEUE_DELAY}" --argjson sv "${SCALER_VALUE:-4}" \
-    '{name: $n, templateId: $t, computeType: "GPU", gpuTypeIds: [$gpu],
+    '{name: $n, templateId: $t, computeType: "GPU", gpuTypeIds: $gpus,
       gpuCount: $gcount, workersMin: $wmin, workersMax: $wmax,
       idleTimeout: $idle, executionTimeoutMs: $exec, flashboot: $flash,
       scalerType: $st, scalerValue: $sv}')"

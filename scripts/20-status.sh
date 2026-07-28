@@ -11,12 +11,14 @@ EP="$(rp GET /endpoints | jq --arg n "$ENDPOINT_NAME" \
 [[ "$EP" != "null" && -n "$EP" ]] || { echo "No endpoint named '$ENDPOINT_NAME'. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }
 
 EID="$(echo "$EP" | jq -r '.id')"
+TID="$(echo "$EP" | jq -r '.templateId // empty')"
+IMAGE="$([[ -n "$TID" ]] && rp GET "/templates/$TID" | jq -r '.imageName // "?"' || echo "?")"
 
 echo "endpoint : $ENDPOINT_NAME"
 echo "id       : $EID"
 echo "gpu      : $(echo "$EP" | jq -r '.gpuTypeIds | join(", ")')"
 echo "workers  : min=$(echo "$EP" | jq -r '.workersMin') max=$(echo "$EP" | jq -r '.workersMax') idleTimeout=$(echo "$EP" | jq -r '.idleTimeout')s"
-echo "image    : $(echo "$EP" | jq -r '.template.imageName // "?"')"
+echo "image    : $IMAGE"
 echo "invoke   : $RP_RUN/$EID/runsync"
 echo
 echo "── live health (workers + queue) ──"

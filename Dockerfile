@@ -1,6 +1,7 @@
-# RTX PRO 6000 is Blackwell (sm_120): it needs CUDA >= 12.8 and torch >= 2.7.
-# The *runtime* (not devel) base keeps the image as small as a CUDA torch
-# image gets; requirements install with --no-cache-dir for the same reason.
+# CUDA 12.8 + torch 2.7 covers every GPU this repo targets, from Ampere
+# (RTX 3090, sm_86) up to Blackwell (RTX PRO 6000, sm_120 — which *requires*
+# CUDA >= 12.8). The *runtime* (not devel) base keeps the image as small as a
+# CUDA torch image gets; requirements install with --no-cache-dir likewise.
 ARG BASE_IMAGE=pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
 FROM ${BASE_IMAGE}
 

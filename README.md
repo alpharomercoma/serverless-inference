@@ -4,9 +4,9 @@ A minimal, end-to-end setup for serving a Hugging Face model on
 [RunPod Serverless](https://docs.runpod.io/serverless/overview) — true
 Lambda-style GPU compute: a request arrives, a worker spins up, runs the job,
 idles briefly, then **scales to zero**. You pay per second only while a worker
-is running; an idle endpoint costs nothing. Default GPU is an **RTX 4090**
-(24 GB, ~$1.10/hr flex); one line in `.env` swaps in an RTX PRO 6000 Blackwell
-(96 GB, ~$3.49/hr) for bigger models.
+is running; an idle endpoint costs nothing. Default GPUs: **RTX 4090**
+(~$1.10/hr flex) with an **RTX 3090 fallback** for capacity; one line in `.env`
+swaps in an RTX PRO 6000 Blackwell (96 GB, ~$3.49/hr) for bigger models.
 
 The core design decision: **CI builds, humans release.**
 
@@ -76,12 +76,12 @@ longer than a couple of minutes.
 
 | Setting | Value | Reason |
 |---|---|---|
-| `GPU_TYPE_ID` | `NVIDIA GeForce RTX 4090` | 24 GB VRAM fits ≤7B-class models in bf16 at a third of the PRO 6000's price; swap the ID for `NVIDIA RTX PRO 6000 Blackwell Server Edition` (96 GB) when the model outgrows it |
+| `GPU_TYPE_IDS` | `RTX 4090, RTX 3090` | Priority-ordered: RunPod tries the 4090 first and falls back to the 3090 when throttled — both 24 GB, which fits ≤7B-class models in bf16. Put `NVIDIA RTX PRO 6000 Blackwell Server Edition` (96 GB) first when the model outgrows them |
 | `WORKERS_MIN` | `0` | The whole point: scale to zero, no idle charges |
 | `WORKERS_MAX` | `1` | Spend ceiling; raise for concurrency |
 | `IDLE_TIMEOUT` | `30` | Warm window after a job — short enough to stay cheap, long enough to batch a conversation |
 | `CONTAINER_DISK_GB` | `40` | ~10 GB image incl. baked model + cache headroom |
-| Image base | `pytorch/pytorch:*-cuda12.8-*-runtime` | Covers the 4090 (Ada, `sm_89`) and, if you upgrade GPUs, Blackwell (`sm_120`, which *requires* CUDA ≥ 12.8 / torch ≥ 2.7) |
+| Image base | `pytorch/pytorch:*-cuda12.8-*-runtime` | One image covers every target GPU, Ampere (3090, `sm_86`) through Blackwell (`sm_120`, which *requires* CUDA ≥ 12.8 / torch ≥ 2.7) |
 | `PREFETCH_MODEL` (build arg) | default model | Baking weights into the image is the biggest cold-start win |
 
 ## Setup
@@ -169,8 +169,8 @@ make destroy                   # delete endpoint + template
 
 - **First request times out** — `/runsync` holds the connection while the
   worker cold-starts; the script allows 10 min. If it's consistently slow,
-  check the endpoint page for image-pull errors or `Throttled` workers (GPU
-  temporarily unavailable — add a second `gpuTypeIds` fallback).
+  check the endpoint page for image-pull errors or `throttled` workers (GPU
+  temporarily unavailable — append another fallback to `GPU_TYPE_IDS`).
 - **`Unauthorized`** — bad/expired `RUNPOD_API_KEY`, or no credits on the
   account.
 - **Image pull fails** — private Docker Hub repo without
