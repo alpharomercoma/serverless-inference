@@ -10,7 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 need curl jq
 require RUNPOD_API_KEY ENDPOINT_NAME
 
-PROMPT="${1:-Say hello from an RTX PRO 6000 on RunPod, in one sentence.}"
+PROMPT="${1:-Say hello from a serverless GPU worker on RunPod, in one sentence.}"
 
 EID="$(endpoint_id)"
 [[ -n "$EID" ]] || { echo "No endpoint named '$ENDPOINT_NAME'. Deploy first: ./scripts/10-deploy.sh" >&2; exit 1; }

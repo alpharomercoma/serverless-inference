@@ -1,11 +1,12 @@
-# RunPod Serverless GPU Inference — RTX PRO 6000
+# RunPod Serverless GPU Inference
 
 A minimal, end-to-end setup for serving a Hugging Face model on
-[RunPod Serverless](https://docs.runpod.io/serverless/overview) with an
-**NVIDIA RTX PRO 6000 Blackwell** (96 GB GDDR7) — true Lambda-style GPU compute:
-a request arrives, a worker spins up, runs the job, idles briefly, then
-**scales to zero**. You pay per second only while a worker is running
-(~$3.49/hr for this GPU); an idle endpoint costs nothing.
+[RunPod Serverless](https://docs.runpod.io/serverless/overview) — true
+Lambda-style GPU compute: a request arrives, a worker spins up, runs the job,
+idles briefly, then **scales to zero**. You pay per second only while a worker
+is running; an idle endpoint costs nothing. Default GPU is an **RTX 4090**
+(24 GB, ~$1.10/hr flex); one line in `.env` swaps in an RTX PRO 6000 Blackwell
+(96 GB, ~$3.49/hr) for bigger models.
 
 The core design decision: **CI builds, humans release.**
 
@@ -19,7 +20,7 @@ flowchart LR
         D[make deploy TAG=sha-...] --> E[REST API\ntemplate + endpoint]
     end
     subgraph RunPod["RunPod Serverless"]
-        E --> F[Endpoint\nRTX PRO 6000 · workersMin 0]
+        E --> F[Endpoint\nRTX 4090 · workersMin 0]
         C -. image pull .-> F
         G[POST /runsync] --> H[worker spins up\nruns job · idles · scales to 0]
         F --- H
@@ -75,12 +76,12 @@ longer than a couple of minutes.
 
 | Setting | Value | Reason |
 |---|---|---|
-| `GPU_TYPE_ID` | `NVIDIA RTX PRO 6000 Blackwell Server Edition` | Exact API ID; same 96 GB Blackwell silicon as Nebius's `gpu-rtx6000` |
+| `GPU_TYPE_ID` | `NVIDIA GeForce RTX 4090` | 24 GB VRAM fits ≤7B-class models in bf16 at a third of the PRO 6000's price; swap the ID for `NVIDIA RTX PRO 6000 Blackwell Server Edition` (96 GB) when the model outgrows it |
 | `WORKERS_MIN` | `0` | The whole point: scale to zero, no idle charges |
 | `WORKERS_MAX` | `1` | Spend ceiling; raise for concurrency |
 | `IDLE_TIMEOUT` | `30` | Warm window after a job — short enough to stay cheap, long enough to batch a conversation |
 | `CONTAINER_DISK_GB` | `40` | ~10 GB image incl. baked model + cache headroom |
-| Image base | `pytorch/pytorch:*-cuda12.8-*-runtime` | Blackwell is `sm_120` → CUDA ≥ 12.8, torch ≥ 2.7 |
+| Image base | `pytorch/pytorch:*-cuda12.8-*-runtime` | Covers the 4090 (Ada, `sm_89`) and, if you upgrade GPUs, Blackwell (`sm_120`, which *requires* CUDA ≥ 12.8 / torch ≥ 2.7) |
 | `PREFETCH_MODEL` (build arg) | default model | Baking weights into the image is the biggest cold-start win |
 
 ## Setup
