@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 3 — run inference. The first request after idle triggers a cold start
+# Step 3 - run inference. The first request after idle triggers a cold start
 # (worker spin-up + model into VRAM); requests on a warm worker return fast.
 #
 #   ./scripts/30-infer.sh                         # default prompt
@@ -23,7 +23,7 @@ RESP="$(jq -n --arg p "$PROMPT" '{input: {prompt: $p}}' \
       -d @-)"
 
 # /runsync returns early (IN_QUEUE / IN_PROGRESS) when a cold start outlasts
-# its hold window — poll the job until it reaches a terminal state.
+# its hold window - poll the job until it reaches a terminal state.
 STATUS="$(echo "$RESP" | jq -r '.status // empty')"
 JOB_ID="$(echo "$RESP" | jq -r '.id // empty')"
 TRIES=0

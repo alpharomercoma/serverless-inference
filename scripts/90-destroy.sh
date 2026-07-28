@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tear down the endpoint and its template. With WORKERS_MIN=0 an idle endpoint
-# already costs nothing to keep — destroy is for when you're done for good.
+# already costs nothing to keep - destroy is for when you're done for good.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

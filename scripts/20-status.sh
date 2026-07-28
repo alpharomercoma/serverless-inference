@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 2 — show endpoint config, worker counts, and queue health.
+# Step 2 - show endpoint config, worker counts, and queue health.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

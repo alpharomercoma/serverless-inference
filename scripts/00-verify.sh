@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 0 — verify the RunPod API key works. No browser sign-in needed:
+# Step 0 - verify the RunPod API key works. No browser sign-in needed:
 # RunPod auth is just the API key from console.runpod.io → Settings → API Keys.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Step 1 — create the endpoint, or roll it to a new image.
+# Step 1 - create the endpoint, or roll it to a new image.
 #
 #   ./scripts/10-deploy.sh              # uses IMAGE_TAG from .env
 #   ./scripts/10-deploy.sh sha-1a2b3c4  # pin to an immutable CI tag (preferred)
 #
 # RunPod separates the *template* (image + env + disk) from the *endpoint*
 # (GPU type + scaling). Rolling a new image is an in-place template update,
-# so the endpoint ID — and therefore the invoke URL — never changes.
+# so the endpoint ID - and therefore the invoke URL - never changes.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -15,7 +15,7 @@ require RUNPOD_API_KEY ENDPOINT_NAME GPU_TYPE_IDS DOCKERHUB_USERNAME IMAGE_REPO 
 
 IMAGE="$(image_ref "${1:-}")"
 
-# "A,B" → ["A","B"] — priority order; later entries are capacity fallbacks
+# "A,B" → ["A","B"] - priority order; later entries are capacity fallbacks
 GPUS_JSON="$(jq -n --arg s "$GPU_TYPE_IDS" '$s | split(",") | map(gsub("^\\s+|\\s+$"; ""))')"
 
 # Template env vars passed into every worker
@@ -46,7 +46,7 @@ fi
 
 EID="$(endpoint_id)"
 if [[ -n "$EID" ]]; then
-  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EID) — syncing GPU + scaling config."
+  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EID) - syncing GPU + scaling config."
   BODY="$(jq -n --argjson gpus "$GPUS_JSON" --argjson gcount "${GPU_COUNT:-1}" \
     --argjson wmin "${WORKERS_MIN:-0}" --argjson wmax "${WORKERS_MAX:-1}" \
     --argjson idle "${IDLE_TIMEOUT:-30}" --argjson exec "${EXECUTION_TIMEOUT_MS:-600000}" \

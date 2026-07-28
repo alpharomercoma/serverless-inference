@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers: loads .env and wraps the RunPod REST API.
-# Sourced by every script in this directory — not meant to be run directly.
+# Sourced by every script in this directory - not meant to be run directly.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,7 +25,7 @@ require() {
   local v
   for v in "$@"; do
     if [[ -z "${!v:-}" ]]; then
-      echo "error: required variable '$v' is empty — set it in $ENV_FILE" >&2
+      echo "error: required variable '$v' is empty - set it in $ENV_FILE" >&2
       exit 1
     fi
   done
@@ -55,7 +55,7 @@ image_ref() {
 template_name() { echo "${ENDPOINT_NAME}-template"; }
 
 # The list endpoints return either a bare array or a wrapped object depending
-# on API version — `.endpoints? // .` handles both.
+# on API version - `.endpoints? // .` handles both.
 endpoint_id() {
   rp GET /endpoints | jq -r --arg n "$ENDPOINT_NAME" \
     '(.endpoints? // .) | map(select(.name == $n)) | first | .id // empty'

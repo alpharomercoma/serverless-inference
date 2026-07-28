@@ -24,7 +24,7 @@ permissions:
 jobs:
   docker:
     runs-on: ubuntu-latest
-    # DOCKERHUB_* secrets live in this repo environment — without declaring it,
+    # DOCKERHUB_* secrets live in this repo environment - without declaring it,
     # the job resolves no secrets and docker/login-action fails.
     environment: Docker
     steps:

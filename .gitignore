@@ -1,4 +1,4 @@
-# Secrets & local config — never commit
+# Secrets & local config - never commit
 .env
 
 # Python
@@ -13,3 +13,6 @@ __pycache__/
 
 # Local model cache if you run the app outside Docker
 hf-cache/
+
+# Raw benchmark output (BENCHMARK.md records the curated runs)
+bench_results.jsonl
