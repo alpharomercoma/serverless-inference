@@ -15,4 +15,4 @@ __pycache__/
 hf-cache/
 
 # Raw benchmark output (BENCHMARK.md records the curated runs)
-bench_results.jsonl
+bench_*.jsonl

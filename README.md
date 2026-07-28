@@ -5,10 +5,11 @@ A request arrives, a worker spins up, runs the job, waits `IDLE_TIMEOUT`
 seconds for more work, then scales back to zero. You pay per second only while
 a worker is up. An idle endpoint costs nothing.
 
-Default GPUs: RTX 4090 (24 GB, about $1.10/hr flex) with an RTX 3090 fallback
-for capacity. One line in `.env` swaps in an RTX PRO 6000 Blackwell (96 GB,
-about $3.49/hr) for bigger models. Measured latency and throughput numbers are
-in [BENCHMARK.md](BENCHMARK.md).
+Default GPU: the 16 GB tier, RTX A4000 first (about $0.58/hr flex). Chosen on
+measured evidence: in a head-to-head shootout it provisioned a worker in about
+a minute while the RTX 4090 and the 24 GB tier both timed out at 15 minutes.
+One line in `.env` swaps tiers for bigger models. Measured latency,
+throughput, and the shootout data are in [BENCHMARK.md](BENCHMARK.md).
 
 Design rule: **CI builds, humans release.**
 
@@ -22,7 +23,7 @@ flowchart LR
         D[make deploy TAG=sha-...] --> E[REST API\ntemplate + endpoint]
     end
     subgraph RunPod["RunPod Serverless"]
-        E --> F[Endpoint\nRTX 4090 · workersMin 0]
+        E --> F[Endpoint\nRTX A4000 · workersMin 0]
         C -. image pull .-> F
         G[POST /runsync] --> H[worker spins up\nruns job · idles · scales to 0]
         F --- H
@@ -80,14 +81,14 @@ start outlasts its hold window; `scripts/30-infer.sh` handles that by polling
 
 | Setting | Default | Reason |
 |---|---|---|
-| `GPU_TYPE_IDS` | `RTX 4090, RTX 3090` | Priority order. RunPod tries the 4090 first, falls back to the 3090 when throttled. Both 24 GB, enough for 7B-class models in bf16. Put `NVIDIA RTX PRO 6000 Blackwell Server Edition` (96 GB) first for bigger models |
+| `GPU_TYPE_IDS` | `RTX A4000, A4500, RTX 4000 Ada, RTX 2000 Ada` | Priority-ordered 16 GB tier. Won the measured provisioning shootout (about a minute to a worker; the 4090 and 24 GB tiers timed out at 15 min). Fits the 0.8B default with headroom. Past about 3B params in bf16, move up to `NVIDIA GeForce RTX 4090` (24 GB) or `NVIDIA RTX PRO 6000 Blackwell Server Edition` (96 GB) |
 | `WORKERS_MIN` | `0` | Scale to zero. No idle GPU, no idle charges |
 | `WORKERS_MAX` | `1` | Spend ceiling. Raise it for parallel workers; see the concurrency section of BENCHMARK.md for the cost trade-off |
 | `IDLE_TIMEOUT` | `30` | Warm window after a job. Shorter is cheaper, longer avoids cold starts between close-together requests |
 | `FLASHBOOT` | `true` | RunPod cold-start optimization. No extra cost |
 | `EXECUTION_TIMEOUT_MS` | `600000` | Kills any single job after 10 min |
 | `CONTAINER_DISK_GB` | `40` | Image (about 10 GB, model included) plus cache headroom |
-| Image base | `pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime` | One image covers Ampere (3090, sm_86) through Blackwell (sm_120, needs CUDA >= 12.8). Runtime variant, not devel, to keep size down |
+| Image base | `pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime` | One image covers Ampere (A4000, sm_86) through Blackwell (sm_120, needs CUDA >= 12.8). Runtime variant, not devel, to keep size down |
 | `PREFETCH_MODEL` (build arg) | default model | Baking weights into the image removes the Hugging Face download from cold starts |
 
 ## Setup

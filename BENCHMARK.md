@@ -1,7 +1,12 @@
 # Benchmark
 
-Measured performance of the deployed RunPod serverless endpoint. Run on
-2026-07-28 with `make benchmark` (`scripts/benchmark.py`).
+Measured performance of the deployed RunPod serverless endpoint.
+
+- 2026-07-28: latency, throughput, and concurrency on the RTX 4090
+  (`make benchmark`, `scripts/benchmark.py`)
+- 2026-07-29: GPU tier shootout (`scripts/benchmark_gpus.py`) and
+  provisioning/deprovisioning lifecycle (`scripts/benchmark_lifecycle.py`).
+  Production switched to the 16 GB tier (RTX A4000 first) as a result.
 
 ## Setup
 
@@ -140,6 +145,74 @@ Rules that follow from the numbers:
 3. If you need real parallelism on one worker, use the runpod SDK
    `concurrency_modifier` with an async handler instead of more workers.
 
+## GPU tier shootout (2026-07-29)
+
+Question: with workersMin=0, which GPU tier gives the best cold TTFT, given
+that waiting for a GPU is the bottleneck? Method: one temporary endpoint per
+tier, same image and model as production, run in parallel. Per tier: 1
+provisioning request on the fresh endpoint, 4 scale-to-zero cold rounds, 3
+warm rounds, 3 one-token rounds. Requests waiting past 15 minutes were
+cancelled and counted as timeouts.
+
+| Tier | Price | GPU allocated | First worker | Cold delays (s) | Warm exec (64 tok) | TTFT proxy | Decode | Timeouts |
+|---|---|---|---|---|---|---|---|---|
+| 16 GB (A4000, A4500, RTX 4000/2000 Ada) | $0.58/hr | RTX A4000 | 69 s | 1.2 / 1.2 / 38.9 / 77.3 | 2501 ms | 420 ms | 28.5 tok/s | 0 |
+| 24 GB (L4, A5000, 3090, MIG) | $0.69/hr | PRO 6000 MIG 1g.24gb | over 15 min | 3.8 / 5.9 / 26.9 | 1621 ms | 312 ms | 45.4 tok/s | 1 |
+| PRO 24 GB (4090) | $1.10/hr | RTX 4090 | over 15 min | 1.3 / 150.1 / 825.1 | 2461 ms | 335 ms | 27.4 tok/s | 2 |
+
+Findings:
+
+- The 16 GB tier was the only one to provision a fresh endpoint quickly
+  (69 s including the 12 GB image pull) and the only one with zero timeouts.
+  It finished its entire test suite before either 24 GB tier completed a
+  single request.
+- The 24 GB tier allocated a MIG slice of an RTX PRO 6000 Blackwell (the
+  "MIG 24GB" entry in the console tier list). Once established it was the
+  fastest at execution (45 tok/s, 60% faster than both others) with tight
+  cold resumes. Its first provision was the tier's weakness.
+- The 4090 tier was the most expensive, timed out twice, produced an
+  825 s cold round, and showed no execution advantage at this model size.
+  4090 execution also varies by host: 36 tok/s on 2026-07-28, 27 tok/s on
+  this host.
+- Verdict for this workload: 16 GB tier as default (cheapest, most reliable
+  to acquire, adequate speed). The 24 GB MIG tier is the speed upgrade once
+  the first provision is paid. The 4090 tier is not justified for
+  scale-to-zero use at this model size.
+
+## Provisioning and deprovisioning lifecycle, 16 GB tier (2026-07-29)
+
+20 rounds per experiment on the production endpoint (A4000), each round a
+different prompt. Two traffic patterns:
+
+**A. Requests 5 to 10 seconds apart** (next request sent as soon as the
+worker left the running state): 20/20 completed, no timeouts.
+
+| Metric | Value |
+|---|---|
+| Provision delay min / median / p90 / max | 0.1 s / 0.2 s / 3.9 s / 103.4 s |
+| Time from job completion to leaving running state | 0.6 s median |
+| Workers used across 20 rounds | 1 (same cached A4000 every time) |
+
+Requests that arrive inside the idle window are effectively warm: median
+provisioning is 200 ms. This is the strongest argument for grouping traffic.
+
+**B. True scale-from-zero** (harness waits out the idle window plus 45 s
+after each scale-down; run in progress, first 4 of 20 rounds at the time of
+writing):
+
+| Metric | Value |
+|---|---|
+| Provision delay, observed | 79.5 / 93.4 / 96.6 / 144.4 s |
+| Deprovision (job completion to no active worker) | 33.4 to 55.8 s, dominated by the 30 s idle window |
+| Workers used | 1 (same cached A4000 every time) |
+
+A genuinely cold request on this tier costs 1.5 to 2.5 minutes of waiting
+today. That is better than every 24 GB observation on the same days, but far
+from the sub-second FlashBoot marketing number. Note the asymmetry between
+the two patterns: the platform reports a resumed-then-idled worker as
+non-running within a second, while a fully cold worker stays active through
+its idle window. Billing follows the idle window in both cases.
+
 ## Caveats
 
 - Single client location, small n (3 to 5 per config), one day of
@@ -149,6 +222,10 @@ Rules that follow from the numbers:
   expose the split, so billed-time estimates for cold paths are upper bounds.
 - The endpoint billing API (`/v1/billing/endpoints`) returned no rows during
   the session; cost figures are computed from the flex rate, not invoices.
+- Lifecycle experiment B is running at the time of writing; the table shows
+  the first 4 of 20 rounds and will be updated when the run completes.
+- Which physical GPU a multi-GPU tier allocates is up to RunPod and can
+  change between provisions; rows record what was actually allocated.
 
 ## Reproduce
 
