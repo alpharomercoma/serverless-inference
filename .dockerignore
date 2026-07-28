@@ -1,0 +1,14 @@
+# Keep the build context tiny and secret-free
+.git
+.github
+.env
+.env.sample
+.gitignore
+.dockerignore
+scripts/
+Makefile
+README.md
+__pycache__/
+*.pyc
+.venv/
+hf-cache/

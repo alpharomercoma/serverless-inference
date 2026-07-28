@@ -1,0 +1,15 @@
+# Secrets & local config — never commit
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local model cache if you run the app outside Docker
+hf-cache/

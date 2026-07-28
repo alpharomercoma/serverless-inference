@@ -1,0 +1,69 @@
+# Builds the inference image and pushes it to Docker Hub. That is ALL it does.
+#
+# This workflow holds no Nebius credentials by design: CI produces the
+# artifact, but releasing it to the GPU endpoint is a deliberate human action
+# run from an operator machine (`make deploy TAG=...`). See README.md.
+#
+# Required repo secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+# Optional repo variable:  DOCKERHUB_REPO (defaults to this repo's name)
+name: build-and-push
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPO || github.event.repository.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64   # GPU hosts are amd64; skip multi-arch
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Write deploy hint
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Image pushed to Docker Hub 🐳"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+            echo "Release it to Nebius **from your machine** (CI never deploys):"
+            echo '```'
+            echo "make deploy TAG=sha-${GITHUB_SHA::7}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
