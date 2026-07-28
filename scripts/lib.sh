@@ -44,8 +44,11 @@ image_ref() {
   echo "docker.io/${DOCKERHUB_USERNAME}/${IMAGE_REPO}:${1:-$IMAGE_TAG}"
 }
 
+# All endpoint lookups scope to NEBIUS_PROJECT_ID explicitly — the CLI profile's
+# default parent may point at a different (wrong-region) project.
 endpoint_id() {
-  nebius ai endpoint get-by-name --name "$ENDPOINT_NAME" --format json 2>/dev/null \
+  nebius ai endpoint get-by-name --parent-id "$NEBIUS_PROJECT_ID" \
+    --name "$ENDPOINT_NAME" --format json 2>/dev/null \
     | jq -r '.metadata.id // empty' || true
 }
 

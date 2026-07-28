@@ -33,6 +33,7 @@ if [[ -z "${SUBNET_ID:-}" ]]; then
 fi
 
 args=(
+  --parent-id "$NEBIUS_PROJECT_ID"
   --name "$ENDPOINT_NAME"
   --image "$IMAGE"
   --platform "$PLATFORM"
