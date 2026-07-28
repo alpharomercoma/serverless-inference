@@ -85,25 +85,26 @@ def generate(req: GenerateRequest):
     tokenizer, model = state["tokenizer"], state["model"]
     messages = [{"role": "user", "content": req.prompt}]
     inputs = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=True, return_tensors="pt"
+        messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
     ).to(model.device)
+    prompt_len = inputs["input_ids"].shape[-1]
 
     t0 = time.time()
     with torch.inference_mode():
         output = model.generate(
-            inputs,
+            **inputs,
             max_new_tokens=req.max_new_tokens,
             do_sample=req.temperature > 0,
             temperature=req.temperature if req.temperature > 0 else None,
             pad_token_id=tokenizer.eos_token_id,
         )
-    new_tokens = output[0][inputs.shape[-1]:]
+    new_tokens = output[0][prompt_len:]
     completion = tokenizer.decode(new_tokens, skip_special_tokens=True)
 
     return GenerateResponse(
         model=MODEL_ID,
         completion=completion,
-        input_tokens=int(inputs.shape[-1]),
+        input_tokens=int(prompt_len),
         output_tokens=int(new_tokens.shape[-1]),
         latency_s=round(time.time() - t0, 3),
     )
