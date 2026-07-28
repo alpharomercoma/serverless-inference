@@ -16,12 +16,14 @@ require NEBIUS_PROJECT_ID ENDPOINT_NAME PLATFORM PRESET CONTAINER_PORT \
 IMAGE="$(image_ref "${1:-}")"
 EXISTING_ID="$(endpoint_id)"
 
+# The CLI has no in-place update subcommand, so a new image means replacing
+# the endpoint. NOTE: the public tunnel URL changes; the bearer token (from
+# .env) stays the same.
 if [[ -n "$EXISTING_ID" ]]; then
-  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EXISTING_ID) — updating image to:"
+  echo "→ Endpoint '$ENDPOINT_NAME' exists ($EXISTING_ID) — replacing it with:"
   echo "  $IMAGE"
-  nebius ai endpoint update "$EXISTING_ID" --image "$IMAGE"
-  echo "→ Update submitted. Watch it come up:  ./scripts/20-status.sh"
-  exit 0
+  nebius ai endpoint delete --id "$EXISTING_ID"
+  echo "→ Old endpoint deleted."
 fi
 
 # Subnet: required flag in multi-subnet projects; auto-detect when unset.

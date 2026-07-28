@@ -130,8 +130,9 @@ nebius ai endpoint create \
   --env "MODEL_ID=$MODEL_ID" ...
 ```
 
-If the endpoint already exists, it rolls the image instead:
-`nebius ai endpoint update <id> --image <new-image>` — same URL, same token.
+If the endpoint already exists, the script **replaces** it (delete + create) —
+the CLI has no in-place update. The public URL changes on each redeploy; the
+bearer token stays the same. Re-run `make status` for the fresh URL.
 
 First boot pulls the image and downloads the model; watch with
 `make status` and `make logs ARGS="--follow"`.
@@ -169,14 +170,10 @@ make deploy TAG=sha-<old>         # rollback = redeploy a previous immutable tag
 make destroy                      # delete endpoint + boot disk (confirmed prompt)
 ```
 
-Swap the model without rebuilding the image — it's just an env var:
-
-```bash
-nebius ai endpoint update <id> --env "MODEL_ID=Qwen/Qwen2.5-7B-Instruct"
-```
-
-(96 GB VRAM fits far larger models than the default; bump `DISK_SIZE` if the
-weights outgrow the cache disk.)
+Swap the model without rebuilding the image — it's just an env var: change
+`MODEL_ID` in `.env` and re-run `make deploy` (the endpoint is replaced with
+the new value). 96 GB VRAM fits far larger models than the default; bump
+`DISK_SIZE` if the weights outgrow the cache disk.
 
 ## Troubleshooting
 
