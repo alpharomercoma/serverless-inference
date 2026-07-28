@@ -3,7 +3,7 @@
 The model loads once per worker cold start (module import); every job on a
 warm worker hits a hot model. Configured via environment variables set on
 the RunPod template (see .env.sample):
-  MODEL_ID                Hugging Face causal-LM to serve
+  MODEL_ID                Hugging Face model to serve (text or multimodal)
   DEFAULT_MAX_NEW_TOKENS  generation cap when the job omits one
   MAX_INPUT_CHARS         request-size guard
 
@@ -16,22 +16,36 @@ import time
 
 import runpod
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("worker")
 
-MODEL_ID = os.environ.get("MODEL_ID", "Qwen/Qwen2.5-0.5B-Instruct")
+MODEL_ID = os.environ.get("MODEL_ID", "Qwen/Qwen3.5-0.8B")
 DEFAULT_MAX_NEW_TOKENS = int(os.environ.get("DEFAULT_MAX_NEW_TOKENS", "256"))
 MAX_INPUT_CHARS = int(os.environ.get("MAX_INPUT_CHARS", "8000"))
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 DTYPE = torch.bfloat16 if DEVICE == "cuda" else torch.float32
 
+
+def load_model():
+    """Multimodal architectures (e.g. qwen3_5) load via AutoModelForMultimodalLM;
+    plain text LLMs fall back to AutoModelForCausalLM. This service is text-only,
+    so the tokenizer covers chat templating in both cases and the image
+    processor (which would need torchvision) is never loaded."""
+    from transformers import AutoTokenizer
+    try:
+        from transformers import AutoModelForMultimodalLM
+        mdl = AutoModelForMultimodalLM.from_pretrained(MODEL_ID, dtype=DTYPE, device_map=DEVICE)
+    except (ImportError, ValueError, KeyError):
+        from transformers import AutoModelForCausalLM
+        mdl = AutoModelForCausalLM.from_pretrained(MODEL_ID, dtype=DTYPE, device_map=DEVICE)
+    return AutoTokenizer.from_pretrained(MODEL_ID), mdl
+
+
 log.info("Loading %s on %s (%s)...", MODEL_ID, DEVICE, DTYPE)
 _t0 = time.time()
-tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=DTYPE, device_map=DEVICE)
+tokenizer, model = load_model()
 model.eval()
 log.info("Model ready in %.1fs", time.time() - _t0)
 
@@ -53,7 +67,8 @@ def handler(job):
 
     messages = [{"role": "user", "content": prompt}]
     inputs = tokenizer.apply_chat_template(
-        messages, add_generation_prompt=True, return_tensors="pt", return_dict=True
+        messages, add_generation_prompt=True, tokenize=True,
+        return_tensors="pt", return_dict=True,
     ).to(model.device)
     prompt_len = inputs["input_ids"].shape[-1]
 
